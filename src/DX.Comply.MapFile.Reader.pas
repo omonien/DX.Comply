@@ -45,9 +45,9 @@ uses
 
 const
   /// <summary>"Line numbers for &lt;Unit&gt;(&lt;File&gt;) ..." section header.</summary>
-  cLineNumbersPattern = '^\s*Line numbers for\s+([A-Za-z0-9_\.]+)\s*\(';
+  cLineNumbersPattern = '^\s*Line numbers for\s+([\p{L}\p{Nd}_\.]+)\s*\(';
   /// <summary>"Detailed map of segments" entry (M=UnitName).</summary>
-  cSegmentPattern = '\bM=([A-Za-z0-9_\.]+)\b';
+  cSegmentPattern = '(*UCP)\bM=([\p{L}\p{Nd}_\.]+)\b';
 
 /// <summary>
 /// Adds a unit name to AUnitNames only once, case-insensitively. ASeen holds
@@ -108,7 +108,15 @@ begin
   var LUnitNames := TList<string>.Create;
   LLines := TStringList.Create;
   try
-    LLines.LoadFromFile(AMapFilePath);
+    // The Delphi 13 linker writes the map in UTF-8 without a BOM. Older
+    // linkers wrote the ANSI code page. Strict UTF-8 raises on such bytes, so
+    // the file is read again in the ANSI code page, which accepts every byte.
+    try
+      LLines.LoadFromFile(AMapFilePath, TEncoding.UTF8);
+    except
+      on E: EEncodingError do
+        LLines.LoadFromFile(AMapFilePath, TEncoding.ANSI);
+    end;
     for LLine in LLines do
     begin
       if TryExtractUnitName(LLineNumbersRegEx, LLine, LUnitName) or

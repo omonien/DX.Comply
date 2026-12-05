@@ -94,6 +94,39 @@ type
     [Test]
     [Category('Performance')]
     procedure ReadUnitNames_LargeMap_ReadsQuickly;
+
+    /// <summary>
+    /// The Delphi 13 linker writes the map in UTF-8 without a BOM. A unit with
+    /// a non-ASCII name must be found in both the segment entries and the
+    /// line-number sections. The lines come from a real dcc64 -GD map.
+    /// </summary>
+    [Test]
+    procedure ReadUnitNames_Utf8MapWithoutBom_ExtractsNonAsciiUnitName;
+
+    /// <summary>
+    /// A line-number section alone must yield a unit with a non-ASCII name.
+    /// </summary>
+    [Test]
+    procedure ReadUnitNames_Utf8LineNumbersOnly_ExtractsNonAsciiUnitName;
+
+    /// <summary>
+    /// A name that ends in a non-ASCII letter must not be cut short.
+    /// </summary>
+    [Test]
+    procedure ReadUnitNames_NameEndsInNonAsciiLetter_KeepsWholeName;
+
+    /// <summary>
+    /// Older linkers wrote the map in the ANSI code page. Those bytes are not
+    /// valid UTF-8, so the reader must fall back to the ANSI code page.
+    /// </summary>
+    [Test]
+    procedure ReadUnitNames_AnsiMap_ExtractsNonAsciiUnitName;
+
+    /// <summary>
+    /// An ASCII-only map from dcc64 must yield exactly the units it lists.
+    /// </summary>
+    [Test]
+    procedure ReadUnitNames_AsciiMap_ExtractsSameUnits;
   end;
 
 implementation
@@ -421,6 +454,171 @@ begin
     Assert.IsTrue(LCpuMilliseconds < cMaxMilliseconds,
       Format('Reading %d lines took %d ms CPU time, limit is %d ms',
         [cLineCount, LCpuMilliseconds, cMaxMilliseconds]));
+  finally
+    if TFile.Exists(LMapFilePath) then
+    begin
+      TFile.Delete(LMapFilePath);
+    end;
+  end;
+end;
+
+const
+  cNonAsciiUnitName = 'Über.Größe';
+
+/// <summary>
+/// Map lines from a dcc64 -GD build of a program that uses the unit
+/// Über.Größe, trimmed to the sections the reader parses. With
+/// AIncludeNonAsciiUnit False the lines of that unit are left out.
+/// </summary>
+function Dcc64MapContent(const AIncludeNonAsciiUnit: Boolean): string;
+var
+  LBuilder: TStringBuilder;
+begin
+  LBuilder := TStringBuilder.Create;
+  try
+    LBuilder.AppendLine;
+    LBuilder.AppendLine(' Start                 Length     Name                   Class');
+    LBuilder.AppendLine(' 0001:0000000140001000 0000EEA0H .text                   CODE');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine;
+    LBuilder.AppendLine('Detailed map of segments');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine(' 0001:00000000 0000CCFC C=CODE     S=.text    G=(none)   M=System   ALIGN=4');
+    LBuilder.AppendLine(' 0001:0000CCFC 00001854 C=CODE     S=.text    G=(none)   M=SysInit  ALIGN=4');
+    if AIncludeNonAsciiUnit then
+      LBuilder.AppendLine(' 0001:0000E550 00000030 C=CODE     S=.text    G=(none)   M=' + cNonAsciiUnitName + ' ALIGN=4');
+    LBuilder.AppendLine(' 0001:0000E580 00000920 C=CODE     S=.text    G=(none)   M=Probe    ALIGN=4');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine;
+    LBuilder.AppendLine('  Address             Publics by Name');
+    LBuilder.AppendLine;
+    if AIncludeNonAsciiUnit then
+      LBuilder.AppendLine(' 0001:0000E560       ' + cNonAsciiUnitName + '.Finalization');
+    LBuilder.AppendLine(' 0005:0000114C       Probe.$pdata$_ZN5Probe12FinalizationEv');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine;
+    if AIncludeNonAsciiUnit then
+    begin
+      LBuilder.AppendLine('Line numbers for ' + cNonAsciiUnitName + '(' + cNonAsciiUnitName + '.pas) segment .text');
+      LBuilder.AppendLine;
+      LBuilder.AppendLine('    11 0001:0000E550    12 0001:0000E555    14 0001:0000E570');
+      LBuilder.AppendLine;
+    end;
+    LBuilder.AppendLine('Line numbers for Probe(Probe.dpr) segment .text');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine('     5 0001:0000E590     6 0001:0000E5AF     7 0001:0000E5CF');
+    LBuilder.AppendLine;
+    LBuilder.AppendLine('Bound resource files');
+    Result := LBuilder.ToString;
+  finally
+    LBuilder.Free;
+  end;
+end;
+
+/// <summary>
+/// Writes AContent in AEncoding without a preamble (BOM), as the linker does.
+/// </summary>
+procedure WriteWithoutBom(const AMapFilePath, AContent: string; const AEncoding: TEncoding);
+begin
+  TFile.WriteAllBytes(AMapFilePath, AEncoding.GetBytes(AContent));
+end;
+
+procedure TMapFileReaderTests.ReadUnitNames_Utf8MapWithoutBom_ExtractsNonAsciiUnitName;
+begin
+  var LMapFilePath := TPath.GetTempFileName;
+  try
+    WriteWithoutBom(LMapFilePath, Dcc64MapContent(True), TEncoding.UTF8);
+    var LUnitNames := TMapFileReader.ReadUnitNames(LMapFilePath);
+
+    Assert.AreEqual(NativeInt(4), NativeInt(Length(LUnitNames)),
+      'Every unit of the map must be extracted');
+    Assert.AreEqual('System', LUnitNames[0]);
+    Assert.AreEqual('SysInit', LUnitNames[1]);
+    Assert.AreEqual(cNonAsciiUnitName, LUnitNames[2], False);
+    Assert.AreEqual('Probe', LUnitNames[3]);
+  finally
+    if TFile.Exists(LMapFilePath) then
+    begin
+      TFile.Delete(LMapFilePath);
+    end;
+  end;
+end;
+
+procedure TMapFileReaderTests.ReadUnitNames_Utf8LineNumbersOnly_ExtractsNonAsciiUnitName;
+begin
+  var LMapFilePath := TPath.GetTempFileName;
+  try
+    WriteWithoutBom(LMapFilePath,
+      'Line numbers for ' + cNonAsciiUnitName + '(' + cNonAsciiUnitName + '.pas) segment .text', TEncoding.UTF8);
+    var LUnitNames := TMapFileReader.ReadUnitNames(LMapFilePath);
+
+    Assert.AreEqual(NativeInt(1), NativeInt(Length(LUnitNames)),
+      'A line-number section with a non-ASCII unit name must be recognized');
+    Assert.AreEqual(cNonAsciiUnitName, LUnitNames[0], False);
+  finally
+    if TFile.Exists(LMapFilePath) then
+    begin
+      TFile.Delete(LMapFilePath);
+    end;
+  end;
+end;
+
+procedure TMapFileReaderTests.ReadUnitNames_NameEndsInNonAsciiLetter_KeepsWholeName;
+begin
+  var LMapFilePath := TPath.GetTempFileName;
+  try
+    WriteWithoutBom(LMapFilePath,
+      ' 0001:0000E550 00000030 C=CODE     S=.text    G=(none)   M=Maß ALIGN=4', TEncoding.UTF8);
+    var LUnitNames := TMapFileReader.ReadUnitNames(LMapFilePath);
+
+    Assert.AreEqual(NativeInt(1), NativeInt(Length(LUnitNames)));
+    Assert.AreEqual('Maß', LUnitNames[0], False);
+  finally
+    if TFile.Exists(LMapFilePath) then
+    begin
+      TFile.Delete(LMapFilePath);
+    end;
+  end;
+end;
+
+procedure TMapFileReaderTests.ReadUnitNames_AnsiMap_ExtractsNonAsciiUnitName;
+begin
+  // The unit name must survive the ANSI code page of this machine, as it
+  // does in Windows-1252.
+  if TEncoding.ANSI.GetString(TEncoding.ANSI.GetBytes(cNonAsciiUnitName)) <> cNonAsciiUnitName then
+  begin
+    Assert.Pass('The ANSI code page cannot represent ' + cNonAsciiUnitName);
+    Exit;
+  end;
+
+  var LMapFilePath := TPath.GetTempFileName;
+  try
+    WriteWithoutBom(LMapFilePath, Dcc64MapContent(True), TEncoding.ANSI);
+    var LUnitNames := TMapFileReader.ReadUnitNames(LMapFilePath);
+
+    Assert.AreEqual(NativeInt(4), NativeInt(Length(LUnitNames)),
+      'Every unit of an ANSI map must be extracted');
+    Assert.AreEqual(cNonAsciiUnitName, LUnitNames[2], False);
+  finally
+    if TFile.Exists(LMapFilePath) then
+    begin
+      TFile.Delete(LMapFilePath);
+    end;
+  end;
+end;
+
+procedure TMapFileReaderTests.ReadUnitNames_AsciiMap_ExtractsSameUnits;
+begin
+  var LMapFilePath := TPath.GetTempFileName;
+  try
+    WriteWithoutBom(LMapFilePath, Dcc64MapContent(False), TEncoding.UTF8);
+    var LUnitNames := TMapFileReader.ReadUnitNames(LMapFilePath);
+
+    Assert.AreEqual(NativeInt(3), NativeInt(Length(LUnitNames)),
+      'An ASCII map must yield exactly the units it lists');
+    Assert.AreEqual('System', LUnitNames[0]);
+    Assert.AreEqual('SysInit', LUnitNames[1]);
+    Assert.AreEqual('Probe', LUnitNames[2]);
   finally
     if TFile.Exists(LMapFilePath) then
     begin
