@@ -262,7 +262,7 @@ begin
           Continue;
 
         // Handle 'UnitName in ''path'' {hint}' syntax — extract just the unit name
-        LSpacePos := Pos(' ', LTrimmed);
+        LSpacePos := LTrimmed.IndexOfAny([' ', #9, #10, #13]) + 1;
         if LSpacePos > 0 then
           LUnitName := Trim(Copy(LTrimmed, 1, LSpacePos - 1))
         else
