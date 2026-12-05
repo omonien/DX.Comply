@@ -626,6 +626,28 @@ type
     procedure Scan_DerivedConfig_EmptyElementClearsParent;
 
     /// <summary>
+    /// A project with an empty DCC_ExeOutput and a DCU folder writes its EXE
+    /// next to the .dproj. The scan must use the project directory, not the
+    /// DCU folder, and find the EXE and the MAP there.
+    /// </summary>
+    [Test]
+    procedure Scan_EmptyExeOutput_UsesProjectDirectoryNotDcuFolder;
+
+    /// <summary>
+    /// The same holds when only the BPL and DCP folders are set and the
+    /// project is an application.
+    /// </summary>
+    [Test]
+    procedure Scan_EmptyExeOutput_Application_IgnoresBplAndDcpFolders;
+
+    /// <summary>
+    /// A package with an empty DCC_ExeOutput is still scanned from its BPL
+    /// folder.
+    /// </summary>
+    [Test]
+    procedure Scan_EmptyExeOutput_Package_KeepsBplFolder;
+
+    /// <summary>
     /// A CfgParent cycle is applied once and the scan returns.
     /// </summary>
     [Test]
@@ -4343,6 +4365,139 @@ begin
   end;
 end;
 
+/// <summary>
+/// A Win32 .dproj with no DCC_ExeOutput element. AAppType is Application or
+/// Package. AOutputs holds the other output elements.
+/// </summary>
+function NoExeOutputDproj(const AMainSource, AAppType, AOutputs: string): string;
+begin
+  Result :=
+    '<?xml version="1.0" encoding="utf-8"?>' + sLineBreak +
+    '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">' + sLineBreak +
+    '  <PropertyGroup>' + sLineBreak +
+    '    <MainSource>' + AMainSource + '</MainSource>' + sLineBreak +
+    '    <AppType>' + AAppType + '</AppType>' + sLineBreak +
+    '    <ProjectVersion>20.4</ProjectVersion>' + sLineBreak +
+         AOutputs +
+    '  </PropertyGroup>' + sLineBreak +
+    '  <ItemGroup>' + sLineBreak +
+    '    <BuildConfiguration Include="Release">' + sLineBreak +
+    '      <Key>Cfg_2</Key>' + sLineBreak +
+    '      <CfgParent>Base</CfgParent>' + sLineBreak +
+    '    </BuildConfiguration>' + sLineBreak +
+    '  </ItemGroup>' + sLineBreak +
+    '</Project>';
+end;
+
+/// <summary>
+/// Writes a small file for each name into ADir, creating the folder.
+/// </summary>
+procedure WriteEmptyOutputs(const ADir: string; const ANames: array of string);
+begin
+  ForceDirectories(ADir);
+  for var LName in ANames do
+  begin
+    TFile.WriteAllText(TPath.Combine(ADir, LName), 'x', TEncoding.UTF8);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_EmptyExeOutput_UsesProjectDirectoryNotDcuFolder;
+var
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    // The DCU folder is set and exists, the EXE folder is blank. Delphi
+    // writes MyApp.exe and MyApp.map next to the project file.
+    LDproj := WriteProject(LTempDir, NoExeOutputDproj('MyApp.dpr', 'Application',
+      '    <DCC_DcuOutput>.\tmp\$(PROJECTNAME)\$(Platform)\$(Config)</DCC_DcuOutput>' + sLineBreak));
+    ForceDirectories(TPath.Combine(LTempDir, 'tmp\MyApp\Win32\Release'));
+    WriteEmptyOutputs(LTempDir, ['MyApp.exe', 'MyApp.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual(LProjectInfo.ProjectDir, LProjectInfo.OutputDir,
+        'A blank DCC_ExeOutput must not fall back to the DCU folder: ' + LProjectInfo.OutputDir);
+      Assert.AreEqual(LProjectInfo.ProjectDir, LProjectInfo.ArtefactOutputDir);
+      Assert.AreEqual(TPath.Combine(LProjectInfo.ProjectDir, 'MyApp.exe'),
+        LProjectInfo.OutputFilePath, 'The EXE next to the project is found');
+      Assert.AreEqual(TPath.Combine(LProjectInfo.ProjectDir, 'MyApp.map'),
+        LProjectInfo.MapFilePath, 'The MAP next to the project is found');
+      Assert.IsTrue(LProjectInfo.DcuOutputDir.Contains('tmp'),
+        'The DCU folder itself is still read: ' + LProjectInfo.DcuOutputDir);
+      Assert.IsTrue(HasWarningText(LProjectInfo, 'project directory'),
+        'The fallback to the project directory is reported');
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_EmptyExeOutput_Application_IgnoresBplAndDcpFolders;
+var
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, NoExeOutputDproj('MyApp.dpr', 'Application',
+      '    <DCC_BplOutput>.\bpl\$(Platform)</DCC_BplOutput>' + sLineBreak +
+      '    <DCC_DcpOutput>.\dcp\$(Platform)</DCC_DcpOutput>' + sLineBreak));
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual(LProjectInfo.ProjectDir, LProjectInfo.OutputDir,
+        'An application does not fall back to the BPL or DCP folder: ' + LProjectInfo.OutputDir);
+      Assert.AreEqual(TPath.Combine(LProjectInfo.ProjectDir, 'MyApp.exe'),
+        LProjectInfo.OutputFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_EmptyExeOutput_Package_KeepsBplFolder;
+var
+  LBplDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, NoExeOutputDproj('MyApp.dpk', 'Package',
+      '    <DCC_BplOutput>.\bpl\$(Platform)\$(Config)</DCC_BplOutput>' + sLineBreak +
+      '    <DCC_DcuOutput>.\dcu\$(Platform)\$(Config)</DCC_DcuOutput>' + sLineBreak));
+    LBplDir := TPath.Combine(LTempDir, 'bpl\Win32\Release');
+    WriteEmptyOutputs(LBplDir, ['MyApp.bpl', 'MyApp.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual(LBplDir, LProjectInfo.OutputDir,
+        'A package keeps the BPL folder as its output: ' + LProjectInfo.OutputDir);
+      Assert.AreEqual(TPath.Combine(LBplDir, 'MyApp.bpl'), LProjectInfo.OutputFilePath);
+      Assert.AreEqual(TPath.Combine(LBplDir, 'MyApp.map'), LProjectInfo.MapFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
 procedure TProjectScannerTests.Scan_DerivedConfig_EmptyElementClearsParent;
 const
   cChildBody = '    <DCC_ExeOutput></DCC_ExeOutput>' + sLineBreak;
@@ -4359,8 +4514,11 @@ begin
     try
       Assert.IsFalse(LChild.OutputDir.Contains('ship'),
         'An empty DCC_ExeOutput must clear the inherited directory: ' + LChild.OutputDir);
-      Assert.IsTrue(LChild.OutputDir.Contains(TPath.Combine('bpl', 'Win32')),
-        'The BPL directory from Base must remain: ' + LChild.OutputDir);
+      Assert.AreEqual(LChild.ProjectDir, LChild.OutputDir,
+        'With no output folder an application is written next to the project, ' +
+        'not to the BPL folder from Base: ' + LChild.OutputDir);
+      Assert.IsTrue(LChild.BplOutputDir.Contains(TPath.Combine('bpl', 'Win32')),
+        'The BPL directory from Base must remain: ' + LChild.BplOutputDir);
       Assert.AreEqual('3', LChild.MapFileSetting);
       Assert.AreEqual('2.1.0.5', LChild.Version);
       Assert.AreEqual('Release Co', LChild.CompanyName);
