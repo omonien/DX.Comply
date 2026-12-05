@@ -478,6 +478,8 @@ begin
   Assert.AreEqual('B', LUnits[1]);
   Assert.AreEqual('C', LUnits[2]);
   Assert.AreEqual('D', LUnits[3]);
+end;
+
 procedure TUsesClauseParserTests.ExtractUsedUnits_UnicodeUnitNames;
 begin
   var LUnitA := #$00DC'nits.Gr'#$00F6#$00DF'e';
