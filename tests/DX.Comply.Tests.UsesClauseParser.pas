@@ -102,6 +102,30 @@ type
     /// </summary>
     [Test]
     procedure ExtractUsedUnits_DottedUnitNames;
+
+    /// <summary>
+    /// A CRLF between the unit name and 'in' must not drop the unit.
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_LineBreakBeforeIn_Crlf;
+
+    /// <summary>
+    /// A bare LF between the unit name and 'in' must not drop the unit.
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_LineBreakBeforeIn_Lf;
+
+    /// <summary>
+    /// A tab or several spaces between the unit name and 'in' must not drop the unit.
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_TabAndMultipleSpacesBeforeIn;
+
+    /// <summary>
+    /// A comment between the unit name and 'in' must not drop the unit.
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_CommentBetweenNameAndIn;
   end;
 
   /// <summary>
@@ -392,6 +416,58 @@ begin
     'Dotted unit names must be extracted correctly');
   Assert.AreEqual('System.Generics.Collections', LUnits[0]);
   Assert.AreEqual('Data.DB', LUnits[1]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_LineBreakBeforeIn_Crlf;
+begin
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'program Demo;'#13#10'uses'#13#10'  A,'#13#10'  X'#13#10'    in ''p.pas'','#13#10'  B;'#13#10'begin'#13#10'end.');
+
+  Assert.AreEqual(NativeInt(3), NativeInt(Length(LUnits)), 'A unit before a CRLF and "in" must be kept');
+  Assert.AreEqual('A', LUnits[0]);
+  Assert.AreEqual('X', LUnits[1]);
+  Assert.AreEqual('B', LUnits[2]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_LineBreakBeforeIn_Lf;
+begin
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'program Demo;'#10'uses A, X'#10'in ''p.pas'', B;'#10'begin'#10'end.');
+
+  Assert.AreEqual(NativeInt(3), NativeInt(Length(LUnits)), 'A unit before an LF and "in" must be kept');
+  Assert.AreEqual('X', LUnits[1]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_TabAndMultipleSpacesBeforeIn;
+begin
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'program Demo;'#13#10 +
+    'uses X'#9'in ''p.pas'', Y     in ''q.pas'', Z   '#9'  in ''r.pas'';'#13#10 +
+    'begin'#13#10'end.');
+
+  Assert.AreEqual(NativeInt(3), NativeInt(Length(LUnits)), 'Tabs and runs of spaces before "in" must be accepted');
+  Assert.AreEqual('X', LUnits[0]);
+  Assert.AreEqual('Y', LUnits[1]);
+  Assert.AreEqual('Z', LUnits[2]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_CommentBetweenNameAndIn;
+begin
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'program Demo;'#13#10 +
+    'uses'#13#10 +
+    '  A {c1} in ''a.pas'','#13#10 +
+    '  B (* c2 *) in ''b.pas'','#13#10 +
+    '  C // c3'#13#10 +
+    '    in ''c.pas'','#13#10 +
+    '  D{c4}in ''d.pas'';'#13#10 +
+    'begin'#13#10'end.');
+
+  Assert.AreEqual(NativeInt(4), NativeInt(Length(LUnits)), 'Comments between name and "in" must be ignored');
+  Assert.AreEqual('A', LUnits[0]);
+  Assert.AreEqual('B', LUnits[1]);
+  Assert.AreEqual('C', LUnits[2]);
+  Assert.AreEqual('D', LUnits[3]);
 end;
 
 { TUsesClauseWalkerTests }
