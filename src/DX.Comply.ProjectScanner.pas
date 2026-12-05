@@ -3219,12 +3219,13 @@ begin
     Result.DcuOutputDir := LDcuOutputDir;
 
     Result.OutputDir := LExeOutputDir;
-    if Result.OutputDir = '' then
+    // A package is written to the BPL folder, so that folder is the fallback
+    // for a package only. An application or a library with a blank output
+    // folder is written next to the project, never to the BPL, DCP, or DCU
+    // folder.
+    if (Result.OutputDir = '') and
+       (DetectOutputKind(Result.MainSourcePath) = pokPackage) then
       Result.OutputDir := Result.BplOutputDir;
-    if Result.OutputDir = '' then
-      Result.OutputDir := Result.DcpOutputDir;
-    if Result.OutputDir = '' then
-      Result.OutputDir := Result.DcuOutputDir;
 
     if Result.OutputDir = '' then
     begin
