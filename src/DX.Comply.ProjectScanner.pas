@@ -2480,6 +2480,10 @@ begin
   var LKind := DetectOutputKind(AProjectInfo.MainSourcePath);
   AProjectInfo.OutputKind := LKind;
 
+  // DCC_OutputExt (-TX) changes the extension of the binary and so the name
+  // of the MAP (issue #216). Only the Windows names use it.
+  AProjectInfo.OutputExt := NormalizeOutputExtension(GetPropertyValue('DCC_OutputExt', ''));
+
   // Packages are written to the BPL output on every platform. Applications
   // and libraries use the exe output. OutputDir prefers DCC_ExeOutput, so a
   // package whose BPL folder differs must not be scanned from the exe folder
@@ -2503,7 +2507,7 @@ begin
     Exit;
 
   var LFileName := PrimaryOutputFileName(AProjectInfo.Platform,
-    AProjectInfo.ProjectName, LSuffix, LKind);
+    AProjectInfo.ProjectName, LSuffix, LKind, AProjectInfo.OutputExt);
   if LFileName = '' then
     Exit;
 
