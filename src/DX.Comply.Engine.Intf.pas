@@ -207,6 +207,12 @@ type
     /// OutputFilePath. pokUnknown when the scanner could not tell.
     /// </summary>
     OutputKind: TPrimaryOutputKind;
+    /// <summary>
+    /// Executable extension from DCC_OutputExt (the -TX option), normalised
+    /// to start with a dot, for example .64.exe. Empty when the .dproj does
+    /// not set one. It replaces .exe, .dll, and .bpl on Windows targets only.
+    /// </summary>
+    OutputExt: string;
     /// <summary>Output directory for generated package binaries (.bpl).</summary>
     BplOutputDir: string;
     /// <summary>Output directory for generated package metadata (.dcp).</summary>
@@ -281,7 +287,8 @@ type
     /// <summary>
     /// MAP file name for this project. Desktop targets use ProjectName plus
     /// the package suffix and .map. Android targets use lib, that stem, and
-    /// .so.map.
+    /// .so.map. A Windows target with an OutputExt names the MAP after the
+    /// output file, so Project.64.exe has Project.64.map.
     /// </summary>
     function ExpectedMapFileName: string;
   end;
@@ -644,9 +651,23 @@ function BsiPropertyComment(const AArtefact: TArtefactInfo;
 /// bpl&lt;Name&gt;.dylib. iOS device libraries and packages are static
 /// lib&lt;Name&gt;.a. Windows stays .exe, .dll, and .bpl.
 /// ADllSuffix is applied to libraries and packages only.
+/// AOutputExt (DCC_OutputExt, including its leading dot) replaces the
+/// Windows extension. Other platforms ignore it.
 /// </summary>
 function PrimaryOutputFileName(const APlatform, AProjectName, ADllSuffix: string;
-  AKind: TPrimaryOutputKind): string;
+  AKind: TPrimaryOutputKind; const AOutputExt: string = ''): string;
+
+/// <summary>
+/// Output name family of the platform: Windows, Android, Linux, macOS,
+/// iOSSimulator, or iOSDevice. Unknown and empty names are Windows.
+/// </summary>
+function PlatformOutputFamily(const APlatform: string): string;
+
+/// <summary>
+/// Turns a DCC_OutputExt value into an extension that starts with a dot.
+/// Empty when the value is blank or cannot be part of a file name.
+/// </summary>
+function NormalizeOutputExtension(const AValue: string): string;
 
 /// <summary>
 /// Delphi output folder for APlatform, and the suffix of Base_ and Cfg_N_
@@ -771,6 +792,7 @@ end;
 
 function TProjectInfo.ExpectedMapFileName: string;
 var
+  LFileName: string;
   LStem: string;
 begin
   // Same stem as the desktop MAP. Android only changes the lib prefix and
@@ -781,6 +803,16 @@ begin
   if IsAndroidPlatform then
   begin
     Result := 'lib' + LStem + '.so.map';
+  end
+  else if (OutputExt <> '') and (PlatformOutputFamily(Platform) = 'Windows') then
+  begin
+    // The linker writes the MAP next to the output file under its own base
+    // name. Project.64.exe has Project.64.map, not Project.map (issue #216).
+    if OutputFilePath <> '' then
+      LFileName := TPath.GetFileName(OutputFilePath)
+    else
+      LFileName := LStem + OutputExt;
+    Result := TPath.ChangeExtension(LFileName, '.map');
   end
   else
   begin
@@ -1156,7 +1188,7 @@ begin
 end;
 
 function PrimaryOutputFileName(const APlatform, AProjectName, ADllSuffix: string;
-  AKind: TPrimaryOutputKind): string;
+  AKind: TPrimaryOutputKind; const AOutputExt: string): string;
 begin
   Result := '';
   var LName := Trim(AProjectName);
@@ -1216,12 +1248,32 @@ begin
     else
       Result := 'lib' + LName + LSuffix + '.a';
   end
+  else if AOutputExt <> '' then
+    Result := LName + LSuffix + AOutputExt
   else if LKind = pokPackage then
     Result := LName + LSuffix + '.bpl'
   else if LKind = pokLibrary then
     Result := LName + LSuffix + '.dll'
   else
     Result := LName + '.exe';
+end;
+
+function NormalizeOutputExtension(const AValue: string): string;
+begin
+  Result := Trim(AValue);
+  if Result = '' then
+    Exit('');
+  // A path separator, a drive colon, or a wildcard cannot be part of an
+  // extension. The value is then ignored and the default name is used.
+  for var LChar in Result do
+  begin
+    if CharInSet(LChar, ['\', '/', ':', '*', '?', '"', '<', '>', '|']) then
+      Exit('');
+  end;
+  if Result[1] <> '.' then
+    Result := '.' + Result;
+  if Result = '.' then
+    Result := '';
 end;
 
 function PrimaryOutputArtefactType(AKind: TPrimaryOutputKind): string;
