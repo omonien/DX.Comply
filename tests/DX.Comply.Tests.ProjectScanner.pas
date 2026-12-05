@@ -128,6 +128,53 @@ type
     procedure PrimaryOutputFileName_FollowsPlatform;
 
     /// <summary>
+    /// DCC_OutputExt replaces .exe, .dll, and .bpl in the Windows output
+    /// name only. Other platforms ignore it. Issue #216.
+    /// </summary>
+    [Test]
+    procedure PrimaryOutputFileName_OutputExt_WindowsOnly;
+
+    /// <summary>
+    /// A DCC_OutputExt value gets a leading dot. Blank values and values
+    /// that cannot be part of a file name give an empty result.
+    /// </summary>
+    [Test]
+    procedure NormalizeOutputExtension_AddsDotAndRejectsPaths;
+
+    /// <summary>
+    /// With an OutputExt the MAP is named after the output file, with or
+    /// without a known output path. Android and the default keep their
+    /// names. Issue #216.
+    /// </summary>
+    [Test]
+    procedure ExpectedMapFileName_OutputExt_FollowsOutputFile;
+
+    /// <summary>
+    /// DCC_OutputExt 64.exe gives MyApp.64.exe and MyApp.64.map. Both
+    /// files are found in DCC_ExeOutput. Issue #216.
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_NamesExeAndMap;
+
+    /// <summary>The leading dot in DCC_OutputExt does not change the result.</summary>
+    [Test]
+    procedure Scan_OutputExt_WithLeadingDot_NamesExeAndMap;
+
+    /// <summary>
+    /// Without DCC_OutputExt, and with an explicit .exe, the names stay
+    /// MyApp.exe and MyApp.map.
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_DefaultAndExplicitExe_KeepNames;
+
+    /// <summary>
+    /// DCC_OutputExt is ignored for an Android project: libMyApp.so and
+    /// libMyApp.so.map stay.
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_Android_IsIgnored;
+
+    /// <summary>
     /// A scanned Android application names libProject.so, not Project.exe.
     /// Linux, macOS, and iOS device applications have no extension.
     /// Packages stay in the BPL directory. Regression for issue #99.
@@ -1133,6 +1180,251 @@ begin
   ForceDirectories(ADir);
   Result := TPath.Combine(ADir, 'MyApp.dproj');
   TFile.WriteAllText(Result, AXml, TEncoding.UTF8);
+end;
+
+/// <summary>
+/// A Win32 application .dproj. AOutputExt is the DCC_OutputExt element
+/// body. An empty value omits that element.
+/// </summary>
+function OutputExtAppDproj(const AOutputExt: string): string;
+begin
+  var LExt := '';
+  if AOutputExt <> '' then
+  begin
+    LExt := '    <DCC_OutputExt>' + AOutputExt + '</DCC_OutputExt>' + sLineBreak;
+  end;
+  Result :=
+    '<?xml version="1.0" encoding="utf-8"?>' + sLineBreak +
+    '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">' + sLineBreak +
+    '  <PropertyGroup>' + sLineBreak +
+    '    <MainSource>MyApp.dpr</MainSource>' + sLineBreak +
+    '    <AppType>Application</AppType>' + sLineBreak +
+    '    <ProjectVersion>20.4</ProjectVersion>' + sLineBreak +
+    '    <DCC_ExeOutput>.\bin</DCC_ExeOutput>' + sLineBreak +
+         LExt +
+    '  </PropertyGroup>' + sLineBreak +
+    '  <ItemGroup>' + sLineBreak +
+    '    <BuildConfiguration Include="Release">' + sLineBreak +
+    '      <Key>Cfg_2</Key>' + sLineBreak +
+    '      <CfgParent>Base</CfgParent>' + sLineBreak +
+    '    </BuildConfiguration>' + sLineBreak +
+    '  </ItemGroup>' + sLineBreak +
+    '</Project>';
+end;
+
+/// <summary>
+/// Writes an empty file for each name into ADir, creating the folder.
+/// </summary>
+procedure TouchOutputFiles(const ADir: string; const ANames: array of string);
+begin
+  ForceDirectories(ADir);
+  for var LName in ANames do
+  begin
+    TFile.WriteAllText(TPath.Combine(ADir, LName), 'x', TEncoding.UTF8);
+  end;
+end;
+
+procedure TProjectScannerTests.PrimaryOutputFileName_OutputExt_WindowsOnly;
+begin
+  Assert.AreEqual('MyApp.64.exe',
+    PrimaryOutputFileName('Win32', 'MyApp', '', pokApplication, '.64.exe'));
+  Assert.AreEqual('MyApp.64.exe',
+    PrimaryOutputFileName('Win64', 'MyApp', '290', pokApplication, '.64.exe'),
+    'An application takes no DllSuffix');
+  Assert.AreEqual('Demo_sfx.deu',
+    PrimaryOutputFileName('Win32', 'Demo', '_sfx', pokLibrary, '.deu'),
+    'A library keeps DllSuffix before the new extension');
+  Assert.AreEqual('Demo290.bpl',
+    PrimaryOutputFileName('Win32', 'Demo', '290', pokPackage, ''),
+    'An empty extension keeps the default');
+  Assert.AreEqual('libMyApp.so',
+    PrimaryOutputFileName('Android64', 'MyApp', '', pokApplication, '.64.exe'),
+    'Android ignores the extension');
+  Assert.AreEqual('MyApp',
+    PrimaryOutputFileName('Linux64', 'MyApp', '', pokApplication, '.64.exe'),
+    'Linux ignores the extension');
+  Assert.AreEqual('MyApp',
+    PrimaryOutputFileName('OSXARM64', 'MyApp', '', pokApplication, '.64.exe'),
+    'macOS ignores the extension');
+  Assert.AreEqual('MyApp',
+    PrimaryOutputFileName('iOSDevice64', 'MyApp', '', pokApplication, '.64.exe'),
+    'iOS ignores the extension');
+end;
+
+procedure TProjectScannerTests.NormalizeOutputExtension_AddsDotAndRejectsPaths;
+begin
+  Assert.AreEqual('.64.exe', NormalizeOutputExtension('64.exe'));
+  Assert.AreEqual('.64.exe', NormalizeOutputExtension('.64.exe'));
+  Assert.AreEqual('.deu', NormalizeOutputExtension('  deu  '));
+  Assert.AreEqual('', NormalizeOutputExtension(''));
+  Assert.AreEqual('', NormalizeOutputExtension('   '));
+  Assert.AreEqual('', NormalizeOutputExtension('.'));
+  Assert.AreEqual('', NormalizeOutputExtension('..\evil.exe'));
+  Assert.AreEqual('', NormalizeOutputExtension('a/b.exe'));
+  Assert.AreEqual('', NormalizeOutputExtension('*.exe'));
+end;
+
+procedure TProjectScannerTests.ExpectedMapFileName_OutputExt_FollowsOutputFile;
+var
+  LProjectInfo: TProjectInfo;
+begin
+  LProjectInfo := TProjectInfo.Create;
+  try
+    LProjectInfo.ProjectName := 'MyApp';
+    LProjectInfo.MainSourcePath := 'C:\App\MyApp.dpr';
+    LProjectInfo.Platform := 'Win32';
+
+    LProjectInfo.OutputExt := '.64.exe';
+    Assert.AreEqual('MyApp.64.map', LProjectInfo.ExpectedMapFileName,
+      'Without an output path the name is built from the project and the extension');
+
+    LProjectInfo.OutputFilePath := 'C:\App\bin\MyApp.64.exe';
+    Assert.AreEqual('MyApp.64.map', LProjectInfo.ExpectedMapFileName,
+      'The MAP is named after the output file');
+
+    LProjectInfo.OutputExt := '.deu';
+    LProjectInfo.OutputFilePath := 'C:\App\bin\MyApp.deu';
+    Assert.AreEqual('MyApp.map', LProjectInfo.ExpectedMapFileName,
+      'Only the last extension is replaced');
+
+    LProjectInfo.OutputExt := '';
+    LProjectInfo.OutputFilePath := 'C:\App\bin\MyApp.exe';
+    Assert.AreEqual('MyApp.map', LProjectInfo.ExpectedMapFileName,
+      'No OutputExt keeps the default name');
+
+    LProjectInfo.OutputExt := '.64.exe';
+    LProjectInfo.Platform := 'Android64';
+    LProjectInfo.OutputFilePath := 'C:\App\bin\libMyApp.so';
+    Assert.AreEqual('libMyApp.so.map', LProjectInfo.ExpectedMapFileName,
+      'Android keeps libProject.so.map');
+
+    LProjectInfo.Platform := 'Linux64';
+    Assert.AreEqual('MyApp.map', LProjectInfo.ExpectedMapFileName,
+      'Linux keeps the default MAP name');
+  finally
+    LProjectInfo.Free;
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_NamesExeAndMap;
+var
+  LBinDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, OutputExtAppDproj('64.exe'));
+    LBinDir := TPath.Combine(LTempDir, 'bin');
+    TouchOutputFiles(LBinDir, ['MyApp.64.exe', 'MyApp.64.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual('.64.exe', LProjectInfo.OutputExt);
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.64.exe'), LProjectInfo.OutputFilePath,
+        'The EXE carries the extension from DCC_OutputExt');
+      Assert.AreEqual('MyApp.64.map', LProjectInfo.ExpectedMapFileName);
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.64.map'), LProjectInfo.MapFilePath,
+        'The MAP is MyApp.64.map and is found in the output folder');
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_WithLeadingDot_NamesExeAndMap;
+var
+  LBinDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, OutputExtAppDproj('.64.exe'));
+    LBinDir := TPath.Combine(LTempDir, 'bin');
+    TouchOutputFiles(LBinDir, ['MyApp.64.exe', 'MyApp.64.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win64', 'Release');
+    try
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.64.exe'), LProjectInfo.OutputFilePath);
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.64.map'), LProjectInfo.MapFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_DefaultAndExplicitExe_KeepNames;
+var
+  LBinDir: string;
+  LExt: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  for LExt in ['', '.exe'] do
+  begin
+    LTempDir := MakeTempDir;
+    try
+      WriteProject(LTempDir, OutputExtAppDproj(LExt));
+      LBinDir := TPath.Combine(LTempDir, 'bin');
+      TouchOutputFiles(LBinDir, ['MyApp.exe', 'MyApp.map']);
+      LScanner := TProjectScanner.Create;
+      LProjectInfo := LScanner.Scan(TPath.Combine(LTempDir, 'MyApp.dproj'), 'Win32', 'Release');
+      try
+        Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.exe'), LProjectInfo.OutputFilePath,
+          'Extension "' + LExt + '" keeps MyApp.exe');
+        Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.map'), LProjectInfo.MapFilePath,
+          'Extension "' + LExt + '" keeps MyApp.map');
+      finally
+        LProjectInfo.Free;
+      end;
+    finally
+      if TDirectory.Exists(LTempDir) then
+        TDirectory.Delete(LTempDir, True);
+    end;
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_Android_IsIgnored;
+var
+  LBinDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+  LXml: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LXml := AndroidAppDproj('.\Source\$(Platform)\$(Config)').Replace('</PropertyGroup>',
+      '    <DCC_OutputExt>64.exe</DCC_OutputExt>' + sLineBreak + '  </PropertyGroup>');
+    LDproj := WriteProject(LTempDir, LXml);
+    LBinDir := TPath.Combine(LTempDir, 'Source\Android\Release');
+    TouchOutputFiles(LBinDir, ['libMyApp.so', 'libMyApp.so.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Android', 'Release');
+    try
+      Assert.AreEqual(TPath.Combine(LBinDir, 'libMyApp.so'), LProjectInfo.OutputFilePath,
+        'An Android binary does not take the Windows extension');
+      Assert.AreEqual(TPath.Combine(LBinDir, 'libMyApp.so.map'), LProjectInfo.MapFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
 end;
 
 procedure TProjectScannerTests.PlatformOutputDirectoryName_MapsAndroidFolders;
