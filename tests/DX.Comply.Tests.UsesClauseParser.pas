@@ -102,6 +102,18 @@ type
     /// </summary>
     [Test]
     procedure ExtractUsedUnits_DottedUnitNames;
+
+    /// <summary>
+    /// Unit names with Unicode letters must be extracted (Delphi allows Unicode identifiers).
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_UnicodeUnitNames;
+
+    /// <summary>
+    /// Names with characters that are not allowed in an identifier are still ignored.
+    /// </summary>
+    [Test]
+    procedure ExtractUsedUnits_InvalidCharactersStillIgnored;
   end;
 
   /// <summary>
@@ -392,6 +404,27 @@ begin
     'Dotted unit names must be extracted correctly');
   Assert.AreEqual('System.Generics.Collections', LUnits[0]);
   Assert.AreEqual('Data.DB', LUnits[1]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_UnicodeUnitNames;
+begin
+  var LUnitA := #$00DC'nits.Gr'#$00F6#$00DF'e';
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'unit Demo;'#13#10'interface'#13#10'uses System.SysUtils, ' + LUnitA + ';'#13#10'implementation'#13#10'end.');
+
+  Assert.AreEqual(NativeInt(2), NativeInt(Length(LUnits)), 'A unit name with Unicode letters must be kept');
+  Assert.AreEqual('System.SysUtils', LUnits[0]);
+  Assert.AreEqual(LUnitA, LUnits[1]);
+end;
+
+procedure TUsesClauseParserTests.ExtractUsedUnits_InvalidCharactersStillIgnored;
+begin
+  var LUnits := TUsesClauseParser.ExtractUsedUnits(
+    'unit Demo;'#13#10'interface'#13#10'uses A, 1Bad, Bad-Name, Bad$Name, Good_1;'#13#10'implementation'#13#10'end.');
+
+  Assert.AreEqual(NativeInt(2), NativeInt(Length(LUnits)), 'Only valid identifiers are kept');
+  Assert.AreEqual('A', LUnits[0]);
+  Assert.AreEqual('Good_1', LUnits[1]);
 end;
 
 { TUsesClauseWalkerTests }
