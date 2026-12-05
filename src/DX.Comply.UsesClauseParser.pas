@@ -273,8 +273,8 @@ begin
         if LUnitName = '' then
           Continue;
 
-        // Validate: unit names contain only letters, digits, dots, underscores
-        if not TRegEx.IsMatch(LUnitName, '^[A-Za-z_][A-Za-z0-9_.]*$') then
+        // Validate: unit names contain only letters (including Unicode letters), digits, dots, underscores
+        if not TRegEx.IsMatch(LUnitName, '^[\p{L}_][\p{L}\p{Nd}_.]*$') then
           Continue;
 
         // Deduplicate (case-insensitive)
