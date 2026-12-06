@@ -642,12 +642,15 @@ function NoBuildRefusalText(const AMapFilePath, AConfiguration, APlatform: strin
 /// empty, that .exe, .dll, or .bpl still on disk gets its numeric PE file
 /// version (a.b.c.d), or the FileVersion string and then the ProductVersion
 /// string when fixed file info is absent, so the report and CycloneDX stay
-/// aligned (issue #90).
+/// aligned (issue #90). The own output may carry any extension
+/// (DCC_OutputExt, issue #224).
 /// Any other .exe, .dll, or .bpl found on disk gets the version from its own
 /// version resource the same way (issue #96). A .dcp is the project's own only when
 /// AOwnOutputPath is a package whose name starts with the .dcp name; any
-/// other .dcp is treated like a third-party file. A file that still has no
-/// version and exists on disk gets its last modification time in UTC as an
+/// other .dcp is treated like a third-party file. AOwnOutputKind tells that
+/// the own output is a package when DCC_OutputExt gave it another extension
+/// than .bpl (issue #224); pokUnknown leaves that to the extension. A file
+/// that still has no version and exists on disk gets its last modification time in UTC as an
 /// RFC 3339 timestamp, with VersionFromFileDate set (BSI TR-03183-2 section
 /// 5.2.2, issue #109). Unit evidence, requires packages and
 /// library source files are left unchanged. A runtime package with no file is
@@ -655,7 +658,8 @@ function NoBuildRefusalText(const AMapFilePath, AConfiguration, APlatform: strin
 /// that file.
 /// </summary>
 procedure ApplyProductVersionToBuildFiles(const AArtefacts: TArtefactList;
-  const AVersion: string; const AOwnOutputPath: string = '');
+  const AVersion: string; const AOwnOutputPath: string = '';
+  AOwnOutputKind: TPrimaryOutputKind = pokUnknown);
 
 implementation
 
@@ -871,14 +875,18 @@ begin
   end;
 end;
 
-function IsOwnDcp(const ADcpPath, AOwnOutputPath: string): Boolean;
+function IsOwnDcp(const ADcpPath, AOwnOutputPath: string;
+  AOwnOutputKind: TPrimaryOutputKind): Boolean;
 var
   LDcpStem, LOwnStem: string;
 begin
   // Without a known output every .dcp keeps the product version, as before.
   if AOwnOutputPath = '' then
     Exit(True);
-  if not SameText(TPath.GetExtension(AOwnOutputPath), '.bpl') then
+  // A custom DCC_OutputExt changes the extension of the package, so the kind
+  // the project scanner found decides first (issue #224).
+  if (AOwnOutputKind <> pokPackage) and
+     not SameText(TPath.GetExtension(AOwnOutputPath), '.bpl') then
     Exit(False);
   LDcpStem := TPath.GetFileNameWithoutExtension(ADcpPath);
   LOwnStem := TPath.GetFileNameWithoutExtension(AOwnOutputPath);
@@ -887,7 +895,8 @@ begin
 end;
 
 procedure ApplyProductVersionToBuildFiles(const AArtefacts: TArtefactList;
-  const AVersion: string; const AOwnOutputPath: string);
+  const AVersion: string; const AOwnOutputPath: string;
+  AOwnOutputKind: TPrimaryOutputKind);
 var
   I: Integer;
   LArtefact: TArtefactInfo;
@@ -922,14 +931,15 @@ begin
     // version. Another .exe in the same directory is a third-party file
     // (issue #96), same as a DLL, .bpl or .dcp that the project did not build.
     if LOwnOutput or ((LType <> 'external-reference') and (LExt = '.dcp') and
-       IsOwnDcp(LFileName, AOwnOutputPath)) then
+       IsOwnDcp(LFileName, AOwnOutputPath, AOwnOutputKind)) then
     begin
       LArtefact.Version := Trim(AVersion);
       // Issue #90: when no product version was configured, still surface the
       // PE version resource for the project's own binary so the report and
-      // CycloneDX stay aligned.
+      // CycloneDX stay aligned. The own output may have any extension
+      // (DCC_OutputExt, issue #224); a file without a PE resource stays empty.
       if (LArtefact.Version = '') and (LArtefact.FilePath <> '') and
-         ((LExt = '.exe') or (LExt = '.dll') or (LExt = '.bpl')) then
+         (LOwnOutput or (LExt = '.exe') or (LExt = '.dll') or (LExt = '.bpl')) then
       begin
         LArtefact.Version := GetFileVersionText(LArtefact.FilePath);
       end;
@@ -3964,7 +3974,7 @@ begin
       // Files from the build output carry the product version, as files do
       // in library mode. The hash prefix is no longer used as a version.
       ApplyProductVersionToBuildFiles(LArtefacts, LMetadata.ProductVersion,
-        LProjectInfo.OutputFilePath);
+        LProjectInfo.OutputFilePath, LProjectInfo.OutputKind);
 
       if LManifest.Loaded then
       begin

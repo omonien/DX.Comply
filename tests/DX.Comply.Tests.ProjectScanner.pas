@@ -175,6 +175,28 @@ type
     procedure Scan_OutputExt_Android_IsIgnored;
 
     /// <summary>
+    /// DCC_OutputExt may hold MSBuild variables. .$(Platform).exe gives
+    /// MyApp.Win64.exe and MyApp.Win64.map, as MSBuild writes them (issue #223).
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_ExpandsVariables;
+
+    /// <summary>
+    /// A DCC_OutputExt variable that cannot be resolved must not invent an
+    /// output file name. The warning names DCC_OutputExt and the output folder
+    /// is still scanned (issue #223).
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_UnresolvedVariable_LeavesOutputFileEmpty;
+
+    /// <summary>
+    /// An unresolved DCC_OutputExt variable on a platform that ignores the
+    /// value changes nothing and raises no warning (issue #223).
+    /// </summary>
+    [Test]
+    procedure Scan_OutputExt_UnresolvedVariable_Android_IsIgnored;
+
+    /// <summary>
     /// A scanned Android application names libProject.so, not Project.exe.
     /// Linux, macOS, and iOS device applications have no extension.
     /// Packages stay in the BPL directory. Regression for issue #99.
@@ -1446,6 +1468,108 @@ begin
       Assert.AreEqual(TPath.Combine(LBinDir, 'libMyApp.so'), LProjectInfo.OutputFilePath,
         'An Android binary does not take the Windows extension');
       Assert.AreEqual(TPath.Combine(LBinDir, 'libMyApp.so.map'), LProjectInfo.MapFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_ExpandsVariables;
+var
+  LBinDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, OutputExtAppDproj('.$(Platform).exe'));
+    LBinDir := TPath.Combine(LTempDir, 'bin');
+    TouchOutputFiles(LBinDir, ['MyApp.Win64.exe', 'MyApp.Win64.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win64', 'Release');
+    try
+      Assert.AreEqual('.Win64.exe', LProjectInfo.OutputExt,
+        '$(Platform) in DCC_OutputExt is expanded');
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.Win64.exe'), LProjectInfo.OutputFilePath);
+      Assert.AreEqual(TPath.Combine(LBinDir, 'MyApp.Win64.map'), LProjectInfo.MapFilePath,
+        'The MAP follows the expanded extension');
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_UnresolvedVariable_LeavesOutputFileEmpty;
+var
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LSawWarning: Boolean;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+  LWarning: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir, OutputExtAppDproj('.$(DxcNoSuchVariable).exe'));
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual('', LProjectInfo.OutputExt, 'An unresolved extension is not kept');
+      Assert.AreEqual('', LProjectInfo.OutputFilePath,
+        'An unresolved DCC_OutputExt must not invent an output file name');
+      Assert.AreEqual(TPath.Combine(LTempDir, 'bin'), LProjectInfo.ArtefactOutputDir,
+        'The output folder is still the folder that is scanned');
+      LSawWarning := False;
+      for LWarning in LProjectInfo.Warnings do
+      begin
+        if Pos('DCC_OutputExt', LWarning) > 0 then
+          LSawWarning := True;
+      end;
+      Assert.IsTrue(LSawWarning, 'An unresolved DCC_OutputExt must be reported');
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_OutputExt_UnresolvedVariable_Android_IsIgnored;
+var
+  LBinDir: string;
+  LDproj: string;
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+  LWarning: string;
+begin
+  LTempDir := MakeTempDir;
+  try
+    LDproj := WriteProject(LTempDir,
+      AndroidAppDproj('.\Source\$(Platform)\$(Config)').Replace('</PropertyGroup>',
+      '    <DCC_OutputExt>.$(DxcNoSuchVariable).exe</DCC_OutputExt>' + sLineBreak +
+      '  </PropertyGroup>'));
+    LBinDir := TPath.Combine(LTempDir, 'Source\Android\Release');
+    TouchOutputFiles(LBinDir, ['libMyApp.so', 'libMyApp.so.map']);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LDproj, 'Android', 'Release');
+    try
+      Assert.AreEqual(TPath.Combine(LBinDir, 'libMyApp.so'), LProjectInfo.OutputFilePath,
+        'An Android binary does not use DCC_OutputExt, resolved or not');
+      for LWarning in LProjectInfo.Warnings do
+      begin
+        Assert.AreEqual(0, Pos('DCC_OutputExt', LWarning),
+          'No warning for a value the platform ignores');
+      end;
     finally
       LProjectInfo.Free;
     end;

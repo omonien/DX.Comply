@@ -248,6 +248,12 @@ type
     /// </summary>
     function TryResolveDllSuffix(const AProjectName: string; out ASuffix: string): Boolean;
     /// <summary>
+    /// Reads DCC_OutputExt, expands its variables, and normalises it to an
+    /// extension with a leading dot. False, with a warning, when a variable
+    /// stays unresolved and a Windows target would use the value.
+    /// </summary>
+    function TryResolveOutputExt(const AProjectName: string; out AExt: string): Boolean;
+    /// <summary>
     /// Fills ArtefactOutputDir and OutputFilePath from the active output
     /// directories, AppType, and DllSuffix.
     /// </summary>
@@ -2474,6 +2480,32 @@ begin
   Result := True;
 end;
 
+function TProjectScanner.TryResolveOutputExt(const AProjectName: string;
+  out AExt: string): Boolean;
+var
+  LRaw: string;
+  LExpanded: string;
+begin
+  AExt := '';
+  LRaw := Trim(GetPropertyValue('DCC_OutputExt', ''));
+  if LRaw = '' then
+    Exit(True);
+
+  LExpanded := NormalizePath(LRaw, AProjectName);
+  if Pos('$', LExpanded) > 0 then
+  begin
+    // Only the Windows names use the extension. Another platform keeps its
+    // own name, so there is nothing to report.
+    if PlatformOutputFamily(Trim(FCurrentPlatform)) <> 'Windows' then
+      Exit(True);
+    FWarnings.Add('Could not resolve DCC_OutputExt "' + LRaw +
+      '". The output file name was left unset; the output directory is still scanned.');
+    Exit(False);
+  end;
+  AExt := NormalizeOutputExtension(LExpanded);
+  Result := True;
+end;
+
 procedure TProjectScanner.ResolveOutputFile(var AProjectInfo: TProjectInfo);
 begin
   AProjectInfo.OutputFilePath := '';
@@ -2481,8 +2513,9 @@ begin
   AProjectInfo.OutputKind := LKind;
 
   // DCC_OutputExt (-TX) changes the extension of the binary and so the name
-  // of the MAP (issue #216). Only the Windows names use it.
-  AProjectInfo.OutputExt := NormalizeOutputExtension(GetPropertyValue('DCC_OutputExt', ''));
+  // of the MAP (issue #216). Only the Windows names use it. Variables such as
+  // $(Platform) are expanded first (issue #223).
+  var LExtResolved := TryResolveOutputExt(AProjectInfo.ProjectName, AProjectInfo.OutputExt);
 
   // Packages are written to the BPL output on every platform. Applications
   // and libraries use the exe output. OutputDir prefers DCC_ExeOutput, so a
@@ -2501,7 +2534,7 @@ begin
   var LSuffixResolved := True;
   if LKind <> pokApplication then
     LSuffixResolved := TryResolveDllSuffix(AProjectInfo.ProjectName, LSuffix);
-  if not LSuffixResolved then
+  if not LSuffixResolved or not LExtResolved then
     Exit;
   if AProjectInfo.ProjectName = '' then
     Exit;
