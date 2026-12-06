@@ -655,7 +655,8 @@ function NoBuildRefusalText(const AMapFilePath, AConfiguration, APlatform: strin
 /// that file.
 /// </summary>
 procedure ApplyProductVersionToBuildFiles(const AArtefacts: TArtefactList;
-  const AVersion: string; const AOwnOutputPath: string = '');
+  const AVersion: string; const AOwnOutputPath: string = '';
+  AOwnOutputKind: TPrimaryOutputKind = pokUnknown);
 
 implementation
 
@@ -887,7 +888,8 @@ begin
 end;
 
 procedure ApplyProductVersionToBuildFiles(const AArtefacts: TArtefactList;
-  const AVersion: string; const AOwnOutputPath: string);
+  const AVersion: string; const AOwnOutputPath: string;
+  AOwnOutputKind: TPrimaryOutputKind);
 var
   I: Integer;
   LArtefact: TArtefactInfo;

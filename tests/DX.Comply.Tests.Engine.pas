@@ -697,6 +697,25 @@ type
     /// <summary>A third-party .dcp does not take the product version.</summary>
     [Test]
     procedure Apply_ThirdPartyDcp_NoProductVersion;
+    /// <summary>
+    /// A package built with a custom DCC_OutputExt (MyPkg.p64) is still a
+    /// package. Its .dcp takes the product version when the caller names the
+    /// package kind. Without a kind the extension decides, as before. Issue #224.
+    /// </summary>
+    [Test]
+    procedure Apply_OwnDcp_CustomPackageExtension_GetsProductVersion;
+    /// <summary>
+    /// With no product version, the own output keeps its numeric PE version
+    /// when the DCC_OutputExt extension is not .exe, .dll, or .bpl. Issue #224.
+    /// </summary>
+    [Test]
+    procedure Apply_OwnOutputCustomExtension_GetsPeVersion;
+    /// <summary>
+    /// A neighbouring file with an unknown extension is not the own output and
+    /// gets no PE version. Issue #224.
+    /// </summary>
+    [Test]
+    procedure Apply_NeighborCustomExtension_GetsNoPeVersion;
     /// <summary>FormatRfc3339Utc writes YYYY-MM-DDThh:mm:ssZ.</summary>
     [Test]
     procedure FormatRfc3339Utc_Format;
@@ -5100,6 +5119,71 @@ begin
     Assert.AreEqual('', LList[0].Version, 'an application project builds no .dcp');
   finally
     LList.Free;
+  end;
+end;
+
+procedure TBuildFileVersionTests.Apply_OwnDcp_CustomPackageExtension_GetsProductVersion;
+begin
+  var LList := TArtefactList.Create;
+  try
+    LList.Add(MakeBuildArtefact('MyPkg.dcp', 'dcu-package', ''));
+    LList.Add(MakeBuildArtefact('VendorLib.dcp', 'dcu-package', ''));
+    ApplyProductVersionToBuildFiles(LList, '2.1.0', 'C:\Build\MyPkg290.p64', pokPackage);
+    Assert.AreEqual('2.1.0', LList[0].Version, 'the own .dcp takes the product version');
+    Assert.AreEqual('', LList[1].Version, 'a third-party .dcp does not');
+
+    LList.Clear;
+    LList.Add(MakeBuildArtefact('MyPkg.dcp', 'dcu-package', ''));
+    ApplyProductVersionToBuildFiles(LList, '2.1.0', 'C:\Build\MyPkg290.p64');
+    Assert.AreEqual('', LList[0].Version, 'without a kind the extension decides, as before');
+
+    LList.Clear;
+    LList.Add(MakeBuildArtefact('MyPkg.dcp', 'dcu-package', ''));
+    ApplyProductVersionToBuildFiles(LList, '2.1.0', 'C:\Build\MyPkg.64.exe', pokApplication);
+    Assert.AreEqual('', LList[0].Version, 'an application project builds no .dcp');
+  finally
+    LList.Free;
+  end;
+end;
+
+procedure TBuildFileVersionTests.Apply_OwnOutputCustomExtension_GetsPeVersion;
+begin
+  var LPath := TPath.Combine(TPath.GetTempPath,
+    'dxc-ext-' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '') + '.bin');
+  TFile.Copy(SystemDllPath, LPath);
+  var LList := TArtefactList.Create;
+  try
+    var LArtefact := MakeBuildArtefact(TPath.GetFileName(LPath), 'application', '');
+    LArtefact.FilePath := LPath;
+    LList.Add(LArtefact);
+    ApplyProductVersionToBuildFiles(LList, '', LPath, pokApplication);
+    Assert.AreEqual(GetFileVersionText(SystemDllPath), LList[0].Version,
+      'the own output takes its PE version whatever its extension is');
+    Assert.IsTrue(LList[0].Version <> '', 'the fixture must have a version resource');
+    Assert.IsFalse(LList[0].VersionFromFileDate, 'the PE version is not a file date');
+  finally
+    LList.Free;
+    TFile.Delete(LPath);
+  end;
+end;
+
+procedure TBuildFileVersionTests.Apply_NeighborCustomExtension_GetsNoPeVersion;
+begin
+  var LOwn := VersionFixture('FakeNoVersion.exe');
+  var LNeighbor := TPath.Combine(TPath.GetTempPath,
+    'dxc-ext-' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '') + '.bin');
+  TFile.Copy(SystemDllPath, LNeighbor);
+  var LList := TArtefactList.Create;
+  try
+    var LArtefact := MakeBuildArtefact(TPath.GetFileName(LNeighbor), 'unknown', '');
+    LArtefact.FilePath := LNeighbor;
+    LList.Add(LArtefact);
+    ApplyProductVersionToBuildFiles(LList, '', LOwn, pokApplication);
+    Assert.IsTrue(LList[0].VersionFromFileDate,
+      'a file that is not the own output keeps the file date version');
+  finally
+    LList.Free;
+    TFile.Delete(LNeighbor);
   end;
 end;
 
