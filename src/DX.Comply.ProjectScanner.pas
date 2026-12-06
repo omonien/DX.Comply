@@ -1457,7 +1457,7 @@ begin
 
   LContent := TFile.ReadAllText(AMainSourcePath);
   LMatches := TRegEx.Matches(LContent,
-    '([A-Za-z0-9_.]+)\s+in\s+''([^'']+\.(?:pas|dcu|dcp|bpl))''',
+    '([\p{L}\p{Nd}_.]+)\s+in\s+''([^'']+\.(?:pas|dcu|dcp|bpl))''',
     [roIgnoreCase, roSingleLine]);
 
   for LMatch in LMatches do

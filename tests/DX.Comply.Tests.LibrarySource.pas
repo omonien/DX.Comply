@@ -45,6 +45,10 @@ type
     [Test]
     procedure ParseProgram_UsesIn_SkipsUnitsWithoutPath;
     [Test]
+    procedure ParsePackage_UnicodeNames_ReadWhole;
+    [Test]
+    procedure ParseProgram_UsesIn_UnicodeName_ReadWhole;
+    [Test]
     procedure GithubPurl_FromRepoUrl;
     [Test]
     procedure FrameworkPackages_AreRtlVclFmx;
@@ -259,6 +263,57 @@ begin
   Assert.AreEqual(2, Integer(Length(LUnits)));
   Assert.AreEqual('Demo.A', LUnits[0].Name);
   Assert.AreEqual('lib\Demo.B.pas', LUnits[1].WrittenPath);
+end;
+
+procedure TLibrarySourceTests.ParsePackage_UnicodeNames_ReadWhole;
+const
+  cText =
+    'package Demo;'#13#10 +
+    'requires'#13#10 +
+    '  rtl,'#13#10 +
+    '  Ärger;'#13#10 +
+    'contains'#13#10 +
+    '  Über.Größe in ''Über.Größe.pas'','#13#10 +
+    '  _Maß;'#13#10 +
+    'end.';
+var
+  LRequires: TArray<string>;
+  LFound: Boolean;
+  LUnits: TArray<TLibraryUnitRef>;
+begin
+  LRequires := ParsePackageRequires(cText, LFound);
+  Assert.IsTrue(LFound);
+  Assert.AreEqual(2, Integer(Length(LRequires)));
+  Assert.AreEqual('rtl', LRequires[0]);
+  Assert.AreEqual('Ärger', LRequires[1]);
+
+  LUnits := ParsePackageContains(cText);
+  Assert.AreEqual(2, Integer(Length(LUnits)));
+  Assert.AreEqual('Über.Größe', LUnits[0].Name);
+  Assert.AreEqual('Über.Größe.pas', LUnits[0].WrittenPath);
+  Assert.AreEqual('_Maß', LUnits[1].Name);
+  Assert.AreEqual('', LUnits[1].WrittenPath);
+end;
+
+procedure TLibrarySourceTests.ParseProgram_UsesIn_UnicodeName_ReadWhole;
+const
+  cText =
+    'program Demo;'#13#10 +
+    'uses'#13#10 +
+    '  Über.Größe in ''Über.Größe.pas'','#13#10 +
+    '  Teil'#$0663' in ''Teil'#$0663'.pas'','#13#10 +
+    '  Demo.A in ''Demo.A.pas'';'#13#10 +
+    'begin'#13#10 +
+    'end.';
+var
+  LUnits: TArray<TLibraryUnitRef>;
+begin
+  LUnits := ParseProgramUsesIn(cText);
+  Assert.AreEqual(3, Integer(Length(LUnits)));
+  Assert.AreEqual('Über.Größe', LUnits[0].Name);
+  Assert.AreEqual('Über.Größe.pas', LUnits[0].WrittenPath);
+  Assert.AreEqual('Teil'#$0663, LUnits[1].Name, 'an Arabic-Indic digit is part of the name');
+  Assert.AreEqual('Demo.A', LUnits[2].Name);
 end;
 
 procedure TLibrarySourceTests.GithubPurl_FromRepoUrl;
