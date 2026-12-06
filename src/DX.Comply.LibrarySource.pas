@@ -108,6 +108,7 @@ function CollectLibrarySourceFiles(const AMainSourcePath: string;
 implementation
 
 uses
+  System.Character,
   System.IOUtils,
   System.Types,
   System.Generics.Collections,
@@ -131,14 +132,16 @@ var
   LRef: TLibraryUnitRef;
   LName: string;
 
+  // The same rule as the uses-clause parser (#219): Unicode letters and
+  // decimal digits, so a unit such as Über.Größe is read whole.
   function IsIdentStart(AChar: Char): Boolean;
   begin
-    Result := CharInSet(AChar, ['A'..'Z', 'a'..'z', '_']);
+    Result := (AChar = '_') or AChar.IsLetter;
   end;
 
   function IsIdentChar(AChar: Char): Boolean;
   begin
-    Result := CharInSet(AChar, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']);
+    Result := CharInSet(AChar, ['_', '.']) or AChar.IsLetterOrDigit;
   end;
 
   function SkipTrivia: Boolean;

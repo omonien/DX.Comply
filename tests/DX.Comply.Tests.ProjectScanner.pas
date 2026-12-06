@@ -570,6 +570,12 @@ type
     /// </summary>
     [Test]
     procedure Scan_LibrarySource_DetectedWithoutAppType;
+    /// <summary>
+    /// A unit in 'path' reference in the main source keeps a name with
+    /// Unicode letters whole (Über.Größe, not e).
+    /// </summary>
+    [Test]
+    procedure Scan_MainSourceUnicodeUnitName_ExplicitReferenceKept;
 
     /// <summary>
     /// An unresolved $(Auto) suffix must not invent an output file name.
@@ -3708,6 +3714,44 @@ begin
       Assert.IsTrue(LProjectInfo.OutputFilePath.EndsWith('Demo.dll'),
         'A library source file must produce a .dll when AppType is absent, but was: ' +
         LProjectInfo.OutputFilePath);
+    finally
+      LProjectInfo.Free;
+    end;
+  finally
+    if TDirectory.Exists(LTempDir) then
+      TDirectory.Delete(LTempDir, True);
+  end;
+end;
+
+procedure TProjectScannerTests.Scan_MainSourceUnicodeUnitName_ExplicitReferenceKept;
+var
+  LProjectInfo: TProjectInfo;
+  LScanner: IProjectScanner;
+  LTempDir: string;
+  LTempDproj: string;
+begin
+  LTempDir := TPath.Combine(TPath.GetTempPath, 'DXComplyTest_UnicodeMainSource');
+  ForceDirectories(LTempDir);
+  LTempDproj := TPath.Combine(LTempDir, 'Demo.dproj');
+  try
+    TFile.WriteAllText(TPath.Combine(LTempDir, 'Demo.dpr'),
+      'program Demo;' + sLineBreak + 'uses' + sLineBreak +
+      '  Über.Größe in ''Über.Größe.pas'';' + sLineBreak +
+      'begin' + sLineBreak + 'end.' + sLineBreak,
+      TEncoding.UTF8);
+    TFile.WriteAllText(LTempDproj,
+      '<?xml version="1.0" encoding="utf-8"?>' + sLineBreak +
+      '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">' + sLineBreak +
+      '  <PropertyGroup>' + sLineBreak +
+      '    <MainSource>Demo.dpr</MainSource>' + sLineBreak +
+      '    <DCC_ExeOutput>.\bin</DCC_ExeOutput>' + sLineBreak +
+      '  </PropertyGroup>' + sLineBreak +
+      '</Project>', TEncoding.UTF8);
+    LScanner := TProjectScanner.Create;
+    LProjectInfo := LScanner.Scan(LTempDproj, 'Win32', 'Release');
+    try
+      Assert.AreEqual(NativeInt(1), NativeInt(LProjectInfo.ExplicitUnitReferences.Count));
+      Assert.AreEqual('Über.Größe', LProjectInfo.ExplicitUnitReferences[0].UnitName);
     finally
       LProjectInfo.Free;
     end;
