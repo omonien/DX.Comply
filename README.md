@@ -544,10 +544,31 @@ Repeat until the list is empty, or until only units remain whose supplier you ca
 - Manage and disclose vulnerabilities
 - Provide security updates throughout the support lifecycle
 
-| Date | Milestone |
-|---|---|
-| **11 Sep 2026** | Vulnerability and incident reporting obligations begin |
-| **11 Dec 2027** | Full CRA compliance mandatory for all products on the EU market |
+### CRA deadlines at a glance
+
+| Date | What applies | Basis |
+|---|---|---|
+| **11 Sep 2026** | Reporting obligations. Manufacturers report actively exploited vulnerabilities and severe incidents affecting the security of their product. This also covers products already on the market. | Articles 14 and 71(2), Article 69(3) |
+| **11 Dec 2027** | The CRA applies in full. Among other duties, manufacturers must identify and document the components of their product, including by drawing up an SBOM in a commonly used, machine-readable format that covers at least the top-level dependencies. The SBOM is part of the technical documentation. | Article 71(2), Annex I Part II, point 1, Annex VII, point 2(b) |
+
+**Reporting in three steps (Article 14).** All three go through the single reporting platform run by ENISA. They reach the CSIRT designated as coordinator in the Member State of the manufacturer's main establishment and ENISA at the same time.
+
+1. **Early warning** within 24 hours of becoming aware.
+2. **Vulnerability or incident notification** within 72 hours of becoming aware.
+3. **Final report:** for an actively exploited vulnerability, no later than 14 days after a corrective or mitigating measure is available. For a severe incident, within one month after the incident notification.
+
+The reporting duty has applied since 11 September 2026, more than a year before the SBOM duty. To decide within 24 hours whether a vulnerability in a component affects your product, you need a current list of the components in each released version.
+
+### Keeping the SBOM
+
+- **Retention.** Manufacturers keep the technical documentation at the disposal of the market surveillance authorities for at least 10 years after the product is placed on the market, or for the support period, whichever is longer. The SBOM is part of that documentation (Article 13(13), Annex VII, point 2(b)).
+- **Provide it on request, no need to publish.** You do not have to publish the SBOM. Sharing it with users is your choice; if you do, the user information says where to find it (Annex II, point 9). On a reasoned request from a market surveillance authority, you provide the information and documentation needed to show conformity, including the SBOM where applicable (Article 13(22), Annex VII, point 8). The CRA does not prescribe how you store the files. Keep each SBOM so that you can still find and read it years later.
+- **Who asks in Germany.** The German CRA implementation act (BGBl. 2026 I No. 355, published 25 November 2026) names the Federal Office for Information Security (BSI) as the national market surveillance authority for the CRA. Section 65 of the BSI Act, which states this, applies from 11 December 2027.
+- **Products already on the market.** A product placed on the market before 11 December 2027 falls under the CRA requirements, including the SBOM, only if it is substantially modified from that date on (Article 69(2)). The reporting obligations of Article 14 apply to these products as well (Article 69(3)).
+
+**How DX.Comply helps.** Generate an SBOM for each build and store it with the release artefacts for that version. When a market surveillance authority asks for the SBOM of a released version, you can hand over that file.
+
+> This overview summarises Regulation (EU) 2024/2847. It is not legal advice.
 
 ### What counts as a valid SBOM?
 
@@ -565,9 +586,7 @@ The CRA requires (Annex I, Part II):
 ## What to do with your SBOM
 
 1. **Archive it with each release.** Store `bom.json` alongside your release artefacts.
-2. **Keep it for at least 10 years after the product is placed on the market, or for the support period if that is longer.** CRA Article 13(13) sets this for the technical documentation, and the SBOM is part of it.
-3. **Be ready to hand it over if asked.** Market surveillance authorities can request it (Article 52).
-4. **Sharing with customers is optional.** That choice is yours (Annex II, Part I, point 9).
+2. **Keep it, and be ready to hand it over if asked.** See [Keeping the SBOM](#keeping-the-sbom) for the retention period, for requests from market surveillance authorities (Article 13(22), Annex VII, point 8) and for sharing the SBOM with users (Annex II, point 9).
 
 ---
 
