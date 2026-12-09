@@ -586,9 +586,7 @@ The CRA requires (Annex I, Part II):
 ## What to do with your SBOM
 
 1. **Archive it with each release.** Store `bom.json` alongside your release artefacts.
-2. **Keep it for at least 10 years after the product is placed on the market, or for the support period if that is longer.** CRA Article 13(13) sets this for the technical documentation, and the SBOM is part of it.
-3. **Be ready to hand it over if asked.** Market surveillance authorities can request it (Article 52).
-4. **Sharing with customers is optional.** That choice is yours (Annex II, Part I, point 9).
+2. **Keep it, and be ready to hand it over if asked.** See [Keeping the SBOM](#keeping-the-sbom) for the retention period, for requests from market surveillance authorities (Article 13(22), Annex VII, point 8) and for sharing the SBOM with users (Annex II, point 9).
 
 ---
 
